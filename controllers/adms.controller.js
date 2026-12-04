@@ -1,5 +1,7 @@
 const { parseAttLog } = require("../utils/admsParser");
 const Member = require("../models/member.model");
+const Attendance = require("../models/attendance.model");
+const Scanner = require("../models/scanner.model");
 
 async function handleRegistry(req, res, url) {
   res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
@@ -48,6 +50,46 @@ async function handleCdata(req, res, url, body) {
             });
           }
           console.log(`[adms] Access granted for member: ${name}`);
+
+          try {
+            const scannerSerial = url.searchParams.get("SN");
+            const scanner = scannerSerial
+              ? await Scanner.findOne({ serial: scannerSerial, gymId: member.gymId })
+              : null;
+            const now = new Date();
+            const date = now.toLocaleDateString("en-CA", {
+              timeZone: "Asia/Kolkata"
+            });
+            const gymId = member.gymId;
+            const branchCode = scanner
+              ? scanner.branchCode || "MAIN"
+              : member.branchCode || "MAIN";
+
+            const existingAttendance = await Attendance.findOne({
+              gymId,
+              member: member._id,
+              date
+            });
+
+            if (existingAttendance) {
+              console.log(`[adms] Attendance already exists for member ${member._id} on ${date}`);
+            } else {
+              await Attendance.create({
+                gymId,
+                member: member._id,
+                date,
+                checkIn: now,
+                branchCode,
+                source: "scanner",
+                scanner: scanner ? scanner._id : null,
+                membershipValidAtEvent: true,
+                membershipValidatedAt: now
+              });
+              console.log(`[adms] Attendance saved for member ${member._id} on ${date}`);
+            }
+          } catch (attendanceError) {
+            console.error("[adms] Attendance save failed:", attendanceError);
+          }
         } else if (io) {
           io.to("MAIN").emit("door:authorization", {
             authorized: false,
